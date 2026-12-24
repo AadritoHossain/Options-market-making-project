@@ -1,0 +1,14 @@
+{
+  "name": "options-market-making",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Synthetic options dealer research and discrete hedging simulator",
+  "scripts": {
+    "test": "node test.js",
+    "verify": "node verify_research.js",
+    "research": "node experiment.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

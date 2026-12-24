@@ -1,34 +1,107 @@
-import json,html
+import json
 from pathlib import Path
-root=Path(__file__).parent
-data=json.loads((root/'results.json').read_text()); R=data['results']
-def money(x):return ('−$' if x<0 else '$')+f'{abs(x):,.0f}'
-def per(x):return f'{100*x:.1f}%'
-def row(x,fields):
-    return '<tr>'+''.join(f'<td>{v}</td>' for v in fields)+'</tr>'
-def table(headers,rows):
-    return '<div class="scroll"><table><thead><tr>'+''.join(f'<th>{h}</th>' for h in headers)+'</tr></thead><tbody>'+''.join(rows)+'</tbody></table></div>'
-labels={0:'Unhedged',1:'Every step',4:'Daily',20:'5 days'}
-main=[]
-for regime in ['calm','matched','stress']:
- for h in [0,1,4,20]:
-    x=R[f'{regime}/{h}/2/0.015'];s=x['stats']
-    main.append(row(x,[regime.title(),labels[h],money(s['mean']),money(s['sd']),money(s['p05']),per(s['loss']),money(x['meanDD']),money(x['meanCost'])]))
-main=table(['Regime','Hedge','Mean','SD','5th pct','Loss rate','Mean DD','Fees'],main)
-cost=table(['Stock fee (bps)','Hedge','Mean P&L','SD','Mean fees','Loss rate'],[row(x,[c,labels[h],money(x['stats']['mean']),money(x['stats']['sd']),money(x['meanCost']),per(x['stats']['loss'])]) for c in [0,2,10] for h in [1,4,20] for x in [R[f'matched/{h}/{c}/0.015']]])
-skew=table(['Skew ($/contract)','Hedge','Mean P&L','SD','Mean max gross','Mean fees'],[row(x,[f'{k:.3f}',labels[h],money(x['stats']['mean']),money(x['stats']['sd']),f'{x["meanMaxGross"]:.1f}',money(x['meanCost'])]) for k in [0,.015] for h in [1,4] for x in [R[f'matched/{h}/2/{k:g}']]])
-spread=table(['Half-spread ($)','Hedge','Mean P&L','SD','Mean fills','Mean max gross'],[row(x,[f'{k:.2f}',labels[h],money(x['stats']['mean']),money(x['stats']['sd']),f'{x["meanFills"]:.1f}',f'{x["meanMaxGross"]:.1f}']) for k in [.04,.08,.16] for h in [1,4] for x in [R[f'matched/{h}/2/0.015'+('' if k==.08 else f'/{k:g}')]]])
-paired=table(['Regime','Mean diff.','95% CI low','95% CI high'],[row(s,[k.title(),money(s['mean']),money(s['ciLow']),money(s['ciHigh'])]) for k,s in data['paired'].items()])
-attr=table(['Component','Mean contribution'],[row(x,[k,money(v)]) for k,v in R['matched/1/2/0.015']['meanAttr'].items() for x in [None]])
-# HTML chart using proportionate bars (accessible numerical labels).
-chart='<figure><figcaption><b>Figure 1.</b> Terminal P&L standard deviation by policy ($); 600 episodes per cell, 2 bps stock cost.</figcaption>'
-for reg in ['calm','matched','stress']:
- chart+=f'<div class="chartgroup"><strong>{reg.title()}</strong>'
- for h in [0,1,4,20]:
-    v=R[f'{reg}/{h}/2/0.015']['stats']['sd']
-    chart+=f'<div class="barrow"><span>{labels[h]}</span><div class="bartrack"><div style="width:{v/6000*100:.2f}%"></div></div><b>{money(v)}</b></div>'
- chart+='</div>'
-chart+='<div class="axis">Common bar scale: $0 to $6,000.</div></figure>'
+
+root = Path(__file__).parent
+data = json.loads((root / 'results.json').read_text())
+results = data['results']
+labels = {0: 'Unhedged', 1: 'Every step', 4: 'Daily', 20: '5 days'}
+regimes = ['calm', 'matched', 'stress']
+
+
+def money(value):
+    sign = '−$' if value < 0 else '$'
+    return sign + f'{abs(value):,.0f}'
+
+
+def per(value):
+    return f'{100 * value:.1f}%'
+
+
+def row(fields):
+    return '<tr>' + ''.join(f'<td>{value}</td>' for value in fields) + '</tr>'
+
+
+def table(headers, rows):
+    header = ''.join(f'<th>{title}</th>' for title in headers)
+    return ('<div class="scroll"><table><thead><tr>' + header
+            + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
+
+
+main_rows = []
+for regime in regimes:
+    for hedge in labels:
+        run = results[f'{regime}/{hedge}/2/0.015']
+        stats = run['stats']
+        main_rows.append(row([
+            regime.title(), labels[hedge], money(stats['mean']),
+            money(stats['sd']), money(stats['p05']), per(stats['loss']),
+            money(run['meanDD']), money(run['meanCost'])
+        ]))
+main = table(
+    ['Regime', 'Hedge', 'Mean', 'SD', '5th pct', 'Loss rate', 'Mean DD', 'Fees'],
+    main_rows
+)
+
+cost_rows = []
+for bps in [0, 2, 10]:
+    for hedge in [1, 4, 20]:
+        run = results[f'matched/{hedge}/{bps}/0.015']
+        stats = run['stats']
+        cost_rows.append(row([
+            bps, labels[hedge], money(stats['mean']), money(stats['sd']),
+            money(run['meanCost']), per(stats['loss'])
+        ]))
+cost = table(['Stock fee (bps)', 'Hedge', 'Mean P&L', 'SD', 'Mean fees', 'Loss rate'], cost_rows)
+
+skew_rows = []
+for k in [0, 0.015]:
+    for hedge in [1, 4]:
+        run = results[f'matched/{hedge}/2/{k:g}']
+        stats = run['stats']
+        skew_rows.append(row([
+            f'{k:.3f}', labels[hedge], money(stats['mean']), money(stats['sd']),
+            f'{run["meanMaxGross"]:.1f}', money(run['meanCost'])
+        ]))
+skew = table(['Skew ($/contract)', 'Hedge', 'Mean P&L', 'SD', 'Mean max gross', 'Mean fees'], skew_rows)
+
+spread_rows = []
+for half_spread in [0.04, 0.08, 0.16]:
+    for hedge in [1, 4]:
+        key = f'matched/{hedge}/2/0.015'
+        # The frozen v1.0 dataset omits the half-spread suffix for the baseline.
+        if half_spread != 0.08:
+            key += f'/{half_spread:g}'
+        run = results[key]
+        stats = run['stats']
+        spread_rows.append(row([
+            f'{half_spread:.2f}', labels[hedge], money(stats['mean']),
+            money(stats['sd']), f'{run["meanFills"]:.1f}', f'{run["meanMaxGross"]:.1f}'
+        ]))
+spread = table(['Half-spread ($)', 'Hedge', 'Mean P&L', 'SD', 'Mean fills', 'Mean max gross'], spread_rows)
+
+paired = table(['Regime', 'Mean diff.', '95% CI low', '95% CI high'], [
+    row([name.title(), money(stats['mean']), money(stats['ciLow']), money(stats['ciHigh'])])
+    for name, stats in data['paired'].items()
+])
+attr = table(['Component', 'Mean contribution'], [
+    row([name, money(value)])
+    for name, value in results['matched/1/2/0.015']['meanAttr'].items()
+])
+
+# Use a common $6,000 scale for every bar; numerical labels preserve readability.
+chart = '<figure><figcaption><b>Figure 1.</b> Terminal P&L standard deviation by policy ($); 600 episodes per cell, 2 bps stock cost.</figcaption>'
+for regime in regimes:
+    chart += f'<div class="chartgroup"><strong>{regime.title()}</strong>'
+    for hedge in labels:
+        value = results[f'{regime}/{hedge}/2/0.015']['stats']['sd']
+        chart += (f'<div class="barrow"><span>{labels[hedge]}</span>'
+                  f'<div class="bartrack"><div style="width:{value / 6000 * 100:.2f}%"></div></div>'
+                  f'<b>{money(value)}</b></div>')
+    chart += '</div>'
+chart += '<div class="axis">Common bar scale: $0 to $6,000.</div></figure>'
+
+# The manuscript contains the interpretation of the original experiment.
+# If the experiment changes, review the conclusions here as well as the tables.
 body=f'''
 <header><div class="eyebrow">WORKING PAPER · DECEMBER 2026 · VERSION 1.0</div><h1>Inventory Risk, Quote Skew and Discrete Delta Hedging in Options Market Making</h1><p class="byline">Aadrito Hossain · MSE Financial Mathematics, Johns Hopkins University</p><p class="byline">Independent portfolio research · Simulation study · Not peer reviewed</p></header>
 <section><h2>Abstract</h2><p>This study constructs a synthetic two-sided options dealer to investigate how discrete delta hedging, quote width, inventory-dependent quote skew and transaction costs interact. A self-financing cash ledger, Black–Scholes marks, position constraints and a simple distance-sensitive order-arrival mechanism are evaluated under three market regimes. Across 24 scenario configurations, each with 600 seeded episodes (14,400 scenario episodes), the study compares terminal dollar P&L, standard deviation, loss frequency, drawdown and explicit execution costs. In the matched-volatility regime, hedging four times per trading day reduces terminal standard deviation from $2,786 without a hedge to $152, while average execution fees rise from $66 to $175. The frequent policy earns less mean P&L than the daily policy by $63 (paired approximate 95% Monte Carlo interval: −$115 to −$11). A jump-stress regime leaves substantial residual risk even with frequent rebalancing; loss frequency rises to 30.8%. Wider model quotes reduce fills while increasing modeled spread revenue over the tested range. These are controlled simulation results, not estimates of realizable trading returns. They illustrate the risk–cost tradeoff conditional on stylized, uncalibrated execution.</p><p><b>Keywords:</b> options market making; delta hedging; inventory risk; transaction costs; Monte Carlo simulation; derivatives pricing.</p></section>
@@ -47,6 +120,6 @@ body=f'''
 <section><h2>6. Limitations and validation</h2><p>First, all prices, quotes and arrivals are generated. The model contains no queue priority, market impact beyond proportional stock cost, competition, adverse selection, venue-specific fee schedules, liquidity constraints or margin. The order process is independent of future innovation, creating a favorable spread-capture environment. Market-price deviations from the theoretical mark are not empirically estimated. Quotes are clipped to be nonnegative and noncrossing within a series but are not explicitly constrained by cross-strike, put–call parity or other static arbitrage relationships. The model can therefore produce indicative quotes that a real market would not sustain.</p><p>Second, a single flat IV marks every series; volatility dynamics, smile, term structure, dividends, funding asymmetry and American exercise are absent. Fixed common expiry and limited strike choices constrain generality. Stress explicitly adds jumps but the mark model remains diffusion based. Cash-settlement and fractional underlying shares simplify hedge mechanics. Starting equity is zero with unrestricted financing; dollar profits and losses should not be read as returns, capacity or capital-adjusted performance.</p><p>Third, there is no fitting, training or historical holdout sample. The Monte Carlo intervals quantify finite simulation uncertainty, not parameter uncertainty. A stronger empirical extension would use time-stamped option NBBO and execution or order-book data together with underlying quotes, forward rates and dividend inputs; calibrate arrival intensity and slippage on training dates; evaluate held-out dates and several volatility regimes; and include realistic margin, risk budgets and hedge latency. Additional sensitivity analyses could separately vary jump probability, diffusion volatility and IV to isolate their effects.</p><p>Implementation checks cover the canonical Black–Scholes call/put benchmark, put–call parity, implied-volatility round trip, finite-difference delta, payoff at expiry, deterministic seed replay, common spot paths, valid quotes, position limits, scheduled delta neutrality, zero-fill P&L, final liquidation and ledger reconciliation over 120 test scenarios. In addition, every simulation independently verifies the attribution identity. Such tests verify selected implementation properties, not market validity.</p></section>
 <section><h2>7. Conclusion</h2><p>The experiment demonstrates why options market making involves a coupled problem of quoting, inventory control and dynamic hedging. In this synthetic matched-volatility market, frequent delta hedging greatly reduces P&L dispersion at the cost of higher turnover; in jump stress it leaves meaningful tail losses. Costs and quote width change the shape of the apparent risk–reward tradeoff, while inventory skew can reduce risk at a modest cost to average simulated P&L. The results should be understood as controlled comparative statics under explicit assumptions. The interactive lab and reproducibility files allow readers to recompute the results and probe the assumptions instead of accepting any single path or preferred policy as evidence of actual trading profitability.</p></section>
 <section><h2>References</h2><ol class="refs"><li>Avellaneda, M., & Stoikov, S. (2008). High-frequency trading in a limit order book. <i>Quantitative Finance, 8</i>(3), 217–224. <a href="https://doi.org/10.1080/14697680701381228">https://doi.org/10.1080/14697680701381228</a></li><li>Black, F., & Scholes, M. (1973). The pricing of options and corporate liabilities. <i>Journal of Political Economy, 81</i>(3), 637–654. <a href="https://doi.org/10.1086/260062">https://doi.org/10.1086/260062</a></li><li>Boyle, P. P., & Emanuel, D. (1980). Discretely adjusted option hedges. <i>Journal of Financial Economics, 8</i>(3), 259–282. <a href="https://doi.org/10.1016/0304-405X(80)90003-3">https://doi.org/10.1016/0304-405X(80)90003-3</a></li><li>Leland, H. E. (1985). Option pricing and replication with transactions costs. <i>Journal of Finance, 40</i>(5), 1283–1301. <a href="https://doi.org/10.1111/j.1540-6261.1985.tb02383.x">https://doi.org/10.1111/j.1540-6261.1985.tb02383.x</a></li><li>Merton, R. C. (1973). Theory of rational option pricing. <i>Bell Journal of Economics and Management Science, 4</i>(1), 141–183. <a href="https://doi.org/10.2307/3003143">https://doi.org/10.2307/3003143</a></li></ol></section>
-<section><h2>Data and reproducibility</h2><p>All observations are generated by the published code. <a href="results.json" download>Scenario summaries (JSON)</a> · <a href="research_paths.csv" download>Path-level terminal P&L (CSV)</a> · <a href="https://github.com/AadritoHossain/AadritoHossain.github.io/tree/main/options-market-making">Source and instructions</a>. Run <code>node test.js</code> and <code>node experiment.js</code> to regenerate the frozen data. The research tables are rounded from these outputs.</p></section>'''
+<section><h2>Data and reproducibility</h2><p>All observations are generated by the published code. <a href="results.json" download>Scenario summaries (JSON)</a> · <a href="research_paths.csv" download>Path-level terminal P&L (CSV)</a> · <a href="https://github.com/AadritoHossain/Options-market-making-project">Source and instructions</a>. Run <code>node test.js</code> and <code>node experiment.js</code> to regenerate the frozen data. The research tables are rounded from these outputs.</p></section>'''
 css='''@import url("style.css");body{background:#f4f7f8}main{max-width:980px;background:#fff;margin:28px auto;padding:52px 60px;border:1px solid var(--line);border-radius:8px}header{border-bottom:2px solid var(--accent);padding-bottom:24px}h1{font-family:Georgia,serif;font-weight:500;font-size:clamp(30px,5vw,49px);letter-spacing:-.035em}h2{font-size:24px;margin-bottom:10px}h3{font-size:18px;margin:19px 0 8px}section{margin-top:30px}p{line-height:1.75;margin-top:11px}header .byline{color:var(--muted);font-size:14px;margin-top:8px}.eq{background:#eff5f5;border-left:3px solid var(--accent);padding:15px 20px;margin:15px 0;line-height:1.7;font-family:Georgia,serif;overflow:auto;font-size:17px}.refs li{padding:8px 0;overflow-wrap:anywhere}.scroll{margin:12px 0}table{font-size:12px}th,td{padding:8px 6px}figure{margin:24px 0;padding:16px;border:1px solid var(--line);border-radius:6px}figcaption{font-size:13px;margin-bottom:13px}.chartgroup{margin:12px 0}.barrow{display:grid;grid-template-columns:75px 1fr 65px;gap:8px;font-size:11px;align-items:center;margin:5px 0}.bartrack{height:9px;background:#e8eff0}.bartrack div{height:100%;background:#23767c}.axis{font-size:11px;color:var(--muted)}.paper-nav{max-width:980px;padding:15px;margin:auto;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.paper-nav a{font-size:13px}.paper-nav button{font-size:13px}@media(max-width:650px){main{margin:10px;padding:24px 16px}table{font-size:11px}}@media print{@page{size:A4;margin:16mm}body{background:white;font-size:10pt}main{padding:0;max-width:none;margin:0;border:0} .paper-nav{display:none}h1{font-size:27pt}h2{font-size:17pt;break-after:avoid}h3{font-size:13pt;break-after:avoid}p{line-height:1.5;orphans:3;widows:3}figure,table,.eq{break-inside:avoid}th,td{font-size:8pt;padding:4px}table{white-space:normal}a{color:#175c79;overflow-wrap:anywhere}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}'''
-(root/'research.html').write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventory Risk, Quote Skew and Discrete Delta Hedging | Aadrito Hossain</title><style>'+css+'</style></head><body><div class="paper-nav"><a href="./">← Trading lab</a><a href="../">Research portfolio</a><a class="secondary" href="Options_Market_Making_Working_Paper.pdf">Download PDF</a><button class="secondary" onclick="window.print()">Print</button></div><main>'+body+'</main></body></html>')
+(root/'research.html').write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventory Risk, Quote Skew and Discrete Delta Hedging | Aadrito Hossain</title><style>'+css+'</style></head><body><div class="paper-nav"><a href="./">← Trading lab</a><a href="https://aadritohossain.com/">Research portfolio</a><a class="secondary" href="Options_Market_Making_Working_Paper.pdf">Download PDF</a><button class="secondary" onclick="window.print()">Print</button></div><main>'+body+'</main></body></html>')
