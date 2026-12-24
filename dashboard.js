@@ -239,7 +239,8 @@ function inspect() {
   $("next").disabled = expired;
 
   const risks = [
-    ["Net delta (shares)", row.delta],
+    ["Net delta after hedge (shares)", row.delta],
+    ["Delta before hedge (shares)", row.deltaBeforeHedge],
     ["Stock shares", row.stock],
     ["Gamma (shares/$)", row.gamma],
     ["Vega ($/vol pt)", row.vega],
@@ -364,7 +365,7 @@ function solveImpliedVol(event) {
     $("ivKind").value
   );
   $("ivResult").textContent = iv === null
-    ? "Price lies outside the feasible inversion range (positive time, no-arbitrage bounds, volatility up to 500%)."
+    ? "No solution in the supported range: check price, maturity, no-arbitrage bounds and the 0.001%–500% volatility bracket."
     : "Implied volatility: " + percent(iv) + " annualized · risk-free rate 4%.";
 }
 
@@ -372,9 +373,19 @@ function solveImpliedVol(event) {
 // also be used from the command-line research runner without a DOM.
 $("run").onclick = run;
 $("reset").onclick = reset;
-$("regime").onchange = event => applyPreset(event.target.value);
-for (const key of ["iv", "rv", "jumpProb"]) {
-  $(key).oninput = () => { $("regime").value = "custom"; };
+function markSettingsChanged() {
+  $("status").textContent = "Settings changed · run simulation to apply";
+}
+
+$("regime").onchange = event => {
+  applyPreset(event.target.value);
+  markSettingsChanged();
+};
+for (const key of inputIds) {
+  $(key).oninput = () => {
+    if (["iv", "rv", "jumpProb"].includes(key)) $("regime").value = "custom";
+    markSettingsChanged();
+  };
 }
 
 $("time").oninput = inspect;

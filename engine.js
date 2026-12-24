@@ -107,6 +107,9 @@
   // IV inversion on a bounded search interval. Return null when there is no
   // solution rather than returning an arbitrary implied volatility.
   function implied(price, S, K, T, r, kind) {
+    if (![price, S, K, T, r].every(Number.isFinite) ||
+        S <= 0 || K <= 0 || T <= 0 || !["C", "P"].includes(kind)) return null;
+
     const discountedStrike = K * Math.exp(-r * T);
     const isCall = kind === "C";
     const lowerBound = Math.max(0, isCall ? S - discountedStrike : discountedStrike - S);
@@ -115,7 +118,10 @@
 
     let low = 0.00001;
     let high = 5;
-    if (bs(S, K, T, r, high, kind).price < price) return null;
+    // The lower numerical bound also matters for prices almost at intrinsic.
+    // Otherwise a price outside the bracket is silently reported as 0.001% IV.
+    if (bs(S, K, T, r, low, kind).price > price ||
+        bs(S, K, T, r, high, kind).price < price) return null;
 
     for (let i = 0; i < 70; i++) {
       const mid = (low + high) / 2;
@@ -145,6 +151,10 @@
         fillRate < 0 || fillRate > 1 || hedgeBps < 0 || optionFee < 0 ||
         skew < 0 || band < 0 || jumpProb < 0 || jumpProb > 1 || jumpSize < 0) {
       throw Error("Parameters out of range");
+    }
+
+    if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) {
+      throw Error("seed must be an unsigned 32-bit integer");
     }
 
     for (const key of ["days", "stepsPerDay", "limit", "grossLimit", "hedgeEvery"]) {
@@ -302,13 +312,27 @@
       // The last mark is intrinsic value. Move it from the option book to cash,
       // without adding P&L a second time.
       for (let i = 0; i < series.length; i++) {
-        cash += inventory[i] * multiplier * marks[i].price;
+        const position = inventory[i];
+        const price = marks[i].price;
+        cash += position * multiplier * price;
+        if (trace && position !== 0) {
+          trades.push({
+            step,
+            type: "SETTLE",
+            contract: series[i].kind + series[i].K.toFixed(1),
+            quantity: -position,
+            price,
+            fee: 0
+          });
+        }
       }
       inventory = inventory.map(() => 0);
+      const exposureBeforeLiquidation = stock;
       hedge(0, step);
+      return exposureBeforeLiquidation;
     }
 
-    function record(step, marks) {
+    function record(step, marks, deltaBeforeHedge) {
       const markedEquity = equity(marks);
       const netDelta = stock + optionExposure(marks, "delta");
       peak = Math.max(peak, markedEquity);
@@ -325,6 +349,7 @@
         spot,
         pnl: markedEquity,
         delta: netDelta,
+        deltaBeforeHedge,
         stock,
         gross,
         gamma: optionExposure(marks, "gamma"),
@@ -351,8 +376,8 @@
       if (step > 0) markExistingOptions(marks);
 
       if (step === totalSteps) {
-        settleAtExpiry(marks, step);
-        record(step, marks);
+        const exposureBeforeLiquidation = settleAtExpiry(marks, step);
+        record(step, marks, exposureBeforeLiquidation);
         break;
       }
 
@@ -361,11 +386,12 @@
       }
 
       const target = -optionExposure(marks, "delta");
+      const deltaBeforeHedge = stock - target;
       const scheduled = params.hedgeEvery > 0 && step % params.hedgeEvery === 0;
       if (scheduled && Math.abs(target - stock) >= params.band) {
         hedge(target, step);
       }
-      record(step, marks);
+      record(step, marks, deltaBeforeHedge);
       previousMarks = marks;
     }
 
@@ -388,6 +414,9 @@
   }
 
   function quant(values, probability) {
+    if (!values.length || !Number.isFinite(probability) || probability < 0 || probability > 1) {
+      throw Error("quantile requires observations and a probability between 0 and 1");
+    }
     const sorted = [...values].sort((a, b) => a - b);
     const index = (sorted.length - 1) * probability;
     const lower = Math.floor(index);
@@ -396,6 +425,7 @@
   }
 
   function stats(values) {
+    if (!values.length || !values.every(Number.isFinite)) throw Error("stats requires finite observations");
     const average = mean(values);
     const sd = Math.sqrt(values.reduce((sum, x) => sum + (x - average) ** 2, 0) /
       Math.max(1, values.length - 1));
@@ -416,6 +446,8 @@
   }
 
   function batch(config = {}, n = 100) {
+    if (!Number.isInteger(n) || n < 1) throw Error("Path count must be a positive integer");
+    validate({ ...BASE, ...config });
     const results = [];
     for (let i = 0; i < n; i++) {
       const seed = ((config.seed ?? BASE.seed) + i * 7919) >>> 0;
