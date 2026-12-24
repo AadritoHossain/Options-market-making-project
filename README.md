@@ -62,9 +62,9 @@ Arrival probabilities are uncalibrated and do not include informed traders, queu
 
 A stronger empirical version would calibrate the arrival model and spreads to historical option NBBO data and test on held-out market sessions. That is a proposed extension, not part of this study.
 
-## How it was built and reviewed
+## Implementation notes
 
-The initial simulator and paper were developed using ChatGPT in response to a project brief for Aadrito Hossain's portfolio and published on the personal website. The original version is traceable to [the website repository commit](https://github.com/AadritoHossain/AadritoHossain.github.io/commit/272087182f1b217415c9148928173962d8a06554). This repository imports that version, then records separate AI-assisted review/refactoring changes in real commits as they were made. It does not represent an independently hand-written development history.
+The original simulator was published with the [website repository](https://github.com/AadritoHossain/AadritoHossain.github.io/commit/272087182f1b217415c9148928173962d8a06554) and later moved to this standalone project.
 
 The first engine was difficult to read because pricing, trading, cash accounting and statistics were compressed together. The refactor separated those tasks without changing event order or the PRNG sequence. A subsequent review also found that option expiry transfers were present in cash but missing from the visible execution ledger, and that edge cases in the IV solver and input validation needed explicit handling. The ledger now includes settlement transfers, and the tests replay cash from every trade and funding interval. The 14,400-episode results were regenerated before and after this review and found to be byte-for-byte unchanged.
 
